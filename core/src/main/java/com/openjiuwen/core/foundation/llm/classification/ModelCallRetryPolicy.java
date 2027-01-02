@@ -7,6 +7,8 @@ package com.openjiuwen.core.foundation.llm.classification;
 import com.openjiuwen.core.common.logging.Loggers;
 import com.openjiuwen.core.foundation.llm.schema.ModelClientConfig;
 
+import java.math.BigDecimal;
+
 /**
  * Resolved retry policy for one model client: the max retry count and the
  * per-category switches. Retry is allowed only when the classification says
@@ -58,9 +60,18 @@ public final class ModelCallRetryPolicy {
         if (value == null) {
             return fallback;
         }
+        if (value instanceof Number number) {
+            try {
+                BigDecimal decimal = number instanceof Float || number instanceof Double
+                        ? BigDecimal.valueOf(number.doubleValue()) : new BigDecimal(number.toString());
+                int retries = decimal.intValueExact();
+                return ModelClientConfig.validateMaxRetries(retries);
+            } catch (ArithmeticException | NumberFormatException exception) {
+                throw new IllegalArgumentException("max_retries must be a non-negative int", exception);
+            }
+        }
         try {
-            int parsed = value instanceof Number number ? number.intValue() : Integer.parseInt(value.toString());
-            return ModelClientConfig.validateMaxRetries(parsed);
+            return ModelClientConfig.validateMaxRetries(Integer.parseInt(value.toString()));
         } catch (NumberFormatException exception) {
             return configured;
         }

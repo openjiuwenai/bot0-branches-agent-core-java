@@ -5,6 +5,7 @@
 package com.openjiuwen.core.foundation.llm.classification;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 import com.openjiuwen.core.foundation.llm.schema.ModelClientConfig;
 
@@ -12,6 +13,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -104,6 +108,32 @@ class ModelCallRetryPolicySystemPropertyTest {
             restoreProperty(MAX_RETRIES, previousMaxRetries);
             restoreProperty(RATE_LIMIT, previousRateLimit);
         }
+    }
+
+    @Test
+    void rejectsNumericRetryCountsThatCannotBeRepresentedAsIntegers() {
+        for (Number invalid : List.of(-2_147_483_649L, 4_294_967_296L, 1.5d, Double.NaN,
+                Double.POSITIVE_INFINITY, new BigInteger("18446744073709551616"))) {
+            ModelClientConfig config = new ModelClientConfig();
+            config.setExtraFields(Map.of("max_retries", invalid));
+
+            assertThatIllegalArgumentException()
+                    .as("max_retries=%s", invalid)
+                    .isThrownBy(() -> ModelCallRetryPolicy.from(config));
+        }
+    }
+
+    @Test
+    void acceptsExactNumericRetryCountsInRange() {
+        ModelClientConfig config = new ModelClientConfig();
+        config.setExtraFields(Map.of("max_retries", (long) Integer.MAX_VALUE));
+        assertThat(ModelCallRetryPolicy.from(config).maxRetries()).isEqualTo(Integer.MAX_VALUE);
+
+        config.setExtraFields(Map.of("max_retries", 1_000_000_064f));
+        assertThat(ModelCallRetryPolicy.from(config).maxRetries()).isEqualTo(1_000_000_064);
+
+        config.setExtraFields(Map.of("max_retries", new BigDecimal("3.0")));
+        assertThat(ModelCallRetryPolicy.from(config).maxRetries()).isEqualTo(3);
     }
 
     private static void restoreProperty(String name, String value) {
